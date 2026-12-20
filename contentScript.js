@@ -1,55 +1,92 @@
+
+function getTime(t) {
+  const date = new Date(t * 1000);
+  return date.toISOString().substr(11, 8);
+};
+
+
 (() => {
     let youtubeLeftControls, youtubePlayer;
     let currentVideo = "";
     let currentVideoBookmarks = [];
 
-    chrome.runtime.onMessage.addListener((obj, sender, response) => {
-        const { type, value, videoId } = obj;
+console.log("Content script loaded!");
 
-        if (type === "NEW") {
-            currentVideo = videoId;
-            newVideoLoaded();
-        }
-    });
+chrome.runtime.onMessage.addListener( async (obj) => {
+  console.log("Message received:", obj);
 
-    const newVideoLoaded = () => {
-        const bookmarkBtnExists = document.getElementsByClassName("bookmark-btn")[0];
-        console.log(bookmarkBtnExists);
+  const { type, videoId } = obj;
 
-        if (!bookmarkBtnExists) {
-            const bookmarkBtn = document.createElement("img");
-
-            bookmarkBtn.src = chrome.runtime.getURL("assets/bookmark.png");
-            bookmarkBtn.className = "ytp-button " + "bookmark-btn";
-            bookmarkBtn.title = "Click to bookmark current timestamp";
-
-            youtubeLeftControls = document.getElementsByClassName("ytp-left-controls")[0];
-            youtubePlayer = document.getElementsByClassName("video-stream")[0];
-            
-            youtubeLeftControls.append(bookmarkBtn);
-            bookmarkBtn.addEventListener("click", addNewBookmarkEventHandler);
-        }
-    }
-
-    const addNewBookmarkEventHandler = () => {
-        const currentTime = youtubePlayer.currentTime;
-        const newBookmark = {
-            time: currentTime,
-            desc: "Bookmark at " + getTime(currentTime),
-        };
-        console.log(newBookmark);
-
-        chrome.storage.sync.set({
-            [currentVideo]: JSON.stringify([...currentVideoBookmarks, newBookmark].sort((a, b) => a.time - b.time))
-        });
-    }
-
+  if (type === "NEW") {
+    console.log("New video loaded:", videoId);
+    currentVideo = videoId;
     newVideoLoaded();
+  }
+
+  if (type === "PLAY") {
+    youtubePlayer.currentTime = obj.timestamp;
+    youtubePlayer.play();
+  }
+
+  if (type === "DELETE") {
+    currentVideoBookmarks = await fetchBookmarks();
+
+    currentVideoBookmarks = currentVideoBookmarks.filter(
+      (bookmark) => bookmark.time !== Number(obj.timestamp),
+    );
+
+    chrome.storage.sync.set({[currentVideo]: JSON.stringify(currentVideoBookmarks)});
+
+  }
+});
+
+  const fetchBookmarks = () => {
+    return new Promise((resolve) => {
+      chrome.storage.sync.get([currentVideo], (obj) => {
+        resolve(obj[currentVideo] ? JSON.parse(obj[currentVideo]) : []);
+      });
+    });
+  };
+
+  const newVideoLoaded = () => {
+    const bookmarkBtnExists =
+      document.getElementsByClassName("bookmark-btn")[0];
+
+    if (!bookmarkBtnExists) {
+      const bookmarkBtn = document.createElement("img");
+
+      bookmarkBtn.src = chrome.runtime.getURL("assets/bookmark.png");
+      bookmarkBtn.className = "ytp-button " + "bookmark-btn";
+      bookmarkBtn.style.color = "white";
+      bookmarkBtn.title = "Click to bookmark current timestamp";
+
+      youtubePlayer = document.getElementsByClassName("video-stream")[0];
+      youtubeLeftControls =
+        document.getElementsByClassName("ytp-right-controls")[0];
+      youtubeLeftControls.prepend(bookmarkBtn);
+      bookmarkBtn.addEventListener("click", addNewBookmarkEventHandler);
+    }
+  };
+
+  const addNewBookmarkEventHandler = async () => {
+    const currentTime = youtubePlayer.currentTime;
+    const newBookmark = {
+      time: currentTime,
+      desc: "Bookmark at " + getTime(currentTime),
+    };
+
+    currentVideoBookmarks = await fetchBookmarks();
+
+    chrome.storage.sync.set({
+      [currentVideo]: JSON.stringify(
+        [...currentVideoBookmarks, newBookmark].sort((a, b) => a.time - b.time),
+      ),
+    });
+  };
+
+  newVideoLoaded();
 })();
 
-const getTime = t => {
-    var date = new Date(0);
-    date.setSeconds(1);
 
-    return date.toISOString().substr(11, 0);
-}
+
+
